@@ -128,7 +128,8 @@ latency (1 s resolution); flags/min: flagged samples per minute on the steady li
 
 CWND/RTT ($8\cdot$CWND/smoothed RTT) and BBR's bottleneck-bandwidth estimate (BtlBw) are both in Mb/s and smoothed
 identically, but they are different quantities. Under application-limited delivery CWND/RTT reflects the window rather
-than the link (Prague 7.1 Mb/s, conventional CCs 13–32 Mb/s on a 10 Mb/s link), whereas BtlBw is close to capacity; under
+than the link (Prague 7.1 Mb/s, conventional CCs 13–32 Mb/s on a 10 Mb/s link), whereas BBRv1's BtlBw (9.2–13.0 Mb/s) is closer to
+capacity; under
 network-limited delivery BtlBw matches the 4 Mb/s capacity. After the drop, the per-GOP CWND/RTT of every CC falls below
 the threshold within about 1 s; the smoothed response times below mostly reflect smoothing and the pre-drop level.
 BBR's pacing rate follows BtlBw (4.0–4.1 Mb/s under network-limited delivery). Sampling at GOP boundaries, as in LAMoQ,
