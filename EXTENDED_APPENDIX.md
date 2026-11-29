@@ -67,13 +67,15 @@ steady 4 Mb/s link (S1) this is application-limited for the conventional CCs, wh
 Prague, which sends about 2.95 Mb/s; the application-limited reference case is therefore the 10 Mb/s phase of S3 before
 the capacity drop.
 
-**Configurations.** *Primary:* Prague over DualPI2 (L4S queue); CUBIC, BBRv1, and BBRv3 over FQ-CoDel with ECN.
+**Configurations.** *Primary:* Prague over DualPI2 (L4S queue); CUBIC and BBRv1 over FQ-CoDel with ECN. CUBIC and BBRv1
+are selected because existing MoQ adaptation approaches use them (BANDIT and SPARQ, respectively); a comparison of BBR
+versions is beyond the scope of this work.
 *Diagnostic:* the same conventional CCs over FIFO (`pfifo_fast`), over DualPI2's Classic queue, and over DualPI2's L4S
 queue (L-queue diagnostic, see A.2).
 
 ### A.2 ECN configurations
 
-The QUIC stack assigns ECT(0) to CUBIC, BBRv1, and BBRv3, but our imquic extension marks all packets ECT(1). FQ-CoDel
+The QUIC stack assigns ECT(0) to CUBIC and BBRv1, but our imquic extension marks all packets ECT(1). FQ-CoDel
 marks both codepoints alike (a rerun with ECT(0) changed the median delay by approximately 1 ms or less), and FIFO does
 not mark. Over DualPI2, ECT(1) places the conventional CCs in the L4S queue; these runs are kept as **L-queue
 diagnostics**. As the conventional control, the CCs were rerun with ECT(0), which DualPI2 classifies into its Classic queue
@@ -82,9 +84,9 @@ diagnostics**. As the conventional control, the CCs were rerun with ECT(0), whic
 ### A.3 Queueing delay and RTT
 
 Queueing delay is the smoothed RTT minus the run's minimum RTT (an RTT-derived estimate). Low delay comes from the L4S
-queue together with an ECN-responsive CC: DualPI2's Classic queue behaves like FQ-CoDel, whereas CUBIC and BBRv3 in the
-L4S queue reach about 1 ms; BBRv1, which largely ignores ECN, does not. After the drop from 10 to 2 Mb/s, the median RTT
-rises by 3 ms with Prague, 15–210 ms over FQ-CoDel, 10–15 ms in DualPI2's Classic queue, and 38–440 ms over FIFO.
+queue together with an ECN-responsive CC: DualPI2's Classic queue behaves like FQ-CoDel, whereas CUBIC in the
+L4S queue reaches about 1 ms; BBRv1, which largely ignores ECN, does not. After the drop from 10 to 2 Mb/s, the median RTT
+rises by 3 ms with Prague, 15–35 ms over FQ-CoDel, 14–15 ms in DualPI2's Classic queue, and 38–440 ms over FIFO.
 
 Values: median (P95) RTT-derived queueing delay in ms, mean of per-run values over three runs; flags/min at the 2 ms
 absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-lim.: S2; L-diag.: L-queue diagnostic.
@@ -94,16 +96,12 @@ absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-
 | Prague | L4S | 0.6 (1.0) | 0.9 (1.6) | 0.4 |
 | CUBIC | FQ-CoDel | 5.5 (7.2) | 10.6 (15.0) | 40.0 |
 | BBRv1 | FQ-CoDel | 5.2 (6.3) | 17.5 (20.7) | 31.4 |
-| BBRv3 | FQ-CoDel | 5.2 (6.5) | 7.2 (10.1) | 26.8 |
 | CUBIC | Classic | 5.2 (6.4) | 13.9 (26.7) | 42.5 |
 | BBRv1 | Classic | 3.3 (4.1) | 16.3 (20.0) | 26.8 |
-| BBRv3 | Classic | 5.5 (6.7) | 9.8 (22.5) | 26.8 |
 | CUBIC | L-diag. | 0.5 (1.7) | 1.2 (1.9) | 0.7 |
 | BBRv1 | L-diag. | 1.1 (1.6) | 16.7 (20.1) | 27.5 |
-| BBRv3 | L-diag. | 0.5 (3.9) | 0.8 (5.6) | 12.9 |
 | CUBIC | FIFO | 5.3 (6.6) | 362 (2879) | 43.2 |
 | BBRv1 | FIFO | 3.1 (5.2) | 19.8 (22.9) | 41.1 |
-| BBRv3 | FIFO | 5.2 (6.6) | 22.5 (25.1) | 26.8 |
 
 ### A.4 RTT-based congestion detection
 
@@ -119,12 +117,12 @@ latency (1 s resolution); flags/min: flagged samples per minute on the steady li
 
 | Rule | Prague (L4S): drop detected | Prague (L4S): flags/min | CCs over FQ-CoDel: drop detected | CCs over FQ-CoDel: flags/min |
 |---|---|---|---|---|
-| ABS (2 ms) | 3/3, 1 s | 0.4 | 9/9, 1 s | 26.8–40.0 |
-| ABS (5 ms) | 0/3 | 0 | 9/9, 1 s | 6–14 |
-| REL (1.5) | 0/3 | 0 | 9/9, 1 s | 0–0.4 |
-| AND | 0/3 | 0 | 9/9, 1 s | 0–0.4 |
-| AND + veto | 0/3 | 0 | 9/9, 1 s | 0 |
-| LAMoQ | 3/3, 6.7 s | 3.6 | 9/9, 1 s | 0 |
+| ABS (2 ms) | 3/3, 1 s | 0.4 | 6/6, 1 s | 31.4–40.0 |
+| ABS (5 ms) | 0/3 | 0 | 6/6, 1 s | 12–14 |
+| REL (1.5) | 0/3 | 0 | 6/6, 1 s | 0–0.4 |
+| AND | 0/3 | 0 | 6/6, 1 s | 0–0.4 |
+| AND + veto | 0/3 | 0 | 6/6, 1 s | 0 |
+| LAMoQ | 3/3, 6.7 s | 3.6 | 6/6, 1 s | 0 |
 
 ### A.5 Rate signals
 
@@ -151,15 +149,11 @@ responding runs; NR: no run responds within 25 s.
 | BBRv1 BtlBw | Classic | 10.8 | 4.1 | 10.3 (3/3) |
 | BBRv1 BtlBw | L-diag. | 9.2 | 4.0 | 9.0 (3/3) |
 | BBRv1 BtlBw | FIFO | 10.6 | 4.0 | 12.6 (3/3) |
-| BBRv3 BtlBw | FQ-CoDel | 9.6 | 4.2 | NR (0/3) |
-| BBRv3 BtlBw | Classic | 9.9 | 4.1 | 8.3 (3/3) |
-| BBRv3 BtlBw | L-diag. | 6.2 | 4.1 | 7.3 (3/3) |
-| BBRv3 BtlBw | FIFO | 9.4 | 4.1 | 14.6 (3/3) |
 
 ### A.6 Prague's link utilization
 
 Under network-limited delivery Prague sends 2.99 Mb/s of QUIC packets (2.94 Mb/s payload) on the 4 Mb/s link: 75% in
-QUIC bytes and 77% including UDP/IP/Ethernet headers (BBR: 99%). Its window is fully used, 20% of its packets are
+QUIC bytes and 77% including UDP/IP/Ethernet headers (BBRv1: 99%). Its window is fully used, 20% of its packets are
 CE-marked, and at most one packet was lost per run with no payload retransmitted. Varying the traffic (MoQ or a bulk
 download) and DualPI2's L4S step threshold:
 
