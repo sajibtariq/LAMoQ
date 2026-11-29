@@ -93,7 +93,7 @@ absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-
 
 | CC | Queue | App.-lim. | Net.-lim. | Flags/min |
 |---|---|---|---|---|
-| Prague | L4S | 0.6 (1.0) | 0.9 (1.6) | 0.4 |
+| Prague | L4S | 0.6 (1.0) | 0.8 (1.6) | 0.4 |
 | CUBIC | FQ-CoDel | 5.5 (7.2) | 10.6 (15.0) | 40.0 |
 | BBRv1 | FQ-CoDel | 5.2 (6.3) | 17.5 (20.7) | 31.4 |
 | CUBIC | Classic | 5.2 (6.4) | 13.9 (26.7) | 42.5 |
