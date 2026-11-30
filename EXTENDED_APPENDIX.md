@@ -384,6 +384,21 @@ supports including the margin; it does not show that $k = 1.25$ is optimal.
 
 Experimental investigation of adaptation parameters and design alternatives that informed the development of LAMoQ.
 
+### E.1 Parameter selection
+
+The parameter values were informed by design considerations, short test runs during development, and offline analysis
+of earlier runs. The absolute RTT threshold $\delta$ follows from the about 1 ms L4S queue target and two to three test
+runs each on Spike, Cascade, and Brief Dips, carried out before the final evaluation and not included in the reported
+results; the rate margin $k$ was selected by replaying the logged RTT and CWND of earlier LAMoQ runs offline and checking
+which past downgrades the margin would have blocked. The
+exploration in E.2 used the synthetic profiles and two segments from each trace set, while the offline replay used to
+select $k$ also included the remaining trace segments. The final LAMoQ configuration uses the same parameter values in
+all evaluation scenarios, and Cascade +20 ms was not used for any parameter choice.
+
+Although parameter exploration and evaluation use overlapping network profiles, no scenario-specific parameter tuning
+is performed. Validation on independent network profiles remains future work.
+
+### E.2 Exploration of an earlier variant
 
 The initial design exploration was conducted before the rate margin $k$ was introduced. Parameters and selected
 adaptation mechanisms were varied individually on the earlier LAMoQ variant (equivalent to LAMoQ-NoVeto). Although all
