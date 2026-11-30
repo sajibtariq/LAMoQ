@@ -5,7 +5,7 @@ exports the congestion-control (CC) state of each subscriber connection, and the
 from it, on paths with L4S (Low Latency, Low Loss, Scalable throughput) support.
 
 This repository contains documentation only: an overview and an [extended appendix](EXTENDED_APPENDIX.md) with the
-detailed setup and results of the paper. The implementation, experiment scripts, and data are **not** included at this
+detailed results of the paper. The implementation, experiment scripts, and data are **not** included at this
 stage, so this repository is not a reproducibility artifact.
 
 ## Motivation

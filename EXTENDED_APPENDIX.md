@@ -1,23 +1,20 @@
 # LAMoQ — Extended Appendix
 
-This document extends the appendix of the LAMoQ paper. It contains the detailed experimental setup, the transport
-characterization behind the paper's motivation section, and the full evaluation results. All values come from the
+This document extends the appendix of the LAMoQ paper. It contains the transport
+characterization behind the paper's motivation section and the full evaluation results. All values come from the
 experiments reported in the paper; no additional experiments were run for this document. The implementation, scripts,
 and raw data are not part of this repository at this stage.
 
 Notation follows the paper: quality tracks **low, low-mid, up-mid, high**; $\hat w$ smoothed congestion window (CWND),
 $\hat r$ smoothed RTT, $T_g = 8\hat w/\hat r$ the CWND/RTT rate estimate at GOP $g$ and $\hat T_g$ its EWMA.
-"QoE" always denotes the rescaled score defined in [Section D](#d-performance-metrics-and-qoe), including the live-edge lag penalty.
+"QoE" always denotes the rescaled score defined in the paper, including the live-edge lag penalty.
 
 **Contents**
 - [A. Additional Transport Characterization](#a-additional-transport-characterization)
-- [B. Additional System Design Details](#b-additional-system-design-details)
-- [C. Extended Experimental Setup](#c-extended-experimental-setup)
-- [D. Performance Metrics and QoE](#d-performance-metrics-and-qoe)
-- [E. Extended Evaluation Results](#e-extended-evaluation-results)
-- [F. RTT Sensitivity](#f-rtt-sensitivity)
-- [G. Rate-Margin Ablation](#g-rate-margin-ablation)
-- [H. Parameter Exploration](#h-parameter-exploration)
+- [B. Extended Evaluation Results](#b-extended-evaluation-results)
+- [C. RTT Sensitivity](#c-rtt-sensitivity)
+- [D. Rate-Margin Ablation](#d-rate-margin-ablation)
+- [E. Parameter Exploration](#e-parameter-exploration)
 
 ---
 
@@ -112,7 +109,7 @@ an absolute rise of 2 ms (ABS), a ratio of 1.5 (REL), both (AND, LAMoQ's RTT con
 above a base RTT of $\delta/(\rho-1)=4$ ms, so at 20 ms the RTT condition requires a 10 ms rise; a moderate reduction
 (10→2 Mb/s) does not produce it on the L4S path, and LAMoQ then detects the drop through its throughput rule.
 In this offline replay ABS is the bare absolute-threshold detector, without the rate margin $k$; the closed-loop ABS
-variant of Section F keeps $k$. "Drop detected": runs in which the rule fires within 10 s of the drop, with the mean
+variant of Section C keeps $k$. "Drop detected": runs in which the rule fires within 10 s of the drop, with the mean
 latency (1 s resolution); flags/min: flagged samples per minute on the steady link S1.
 
 | Rule | Prague (L4S): drop detected | Prague (L4S): flags/min | CCs over FQ-CoDel: drop detected | CCs over FQ-CoDel: flags/min |
@@ -176,192 +173,14 @@ around a 10→2→10 Mb/s capacity change (median-response run per configuration
 
 ---
 
-## B. Additional System Design Details
+## B. Extended Evaluation Results
 
-### B.1 Telemetry report format and overhead
-
-Each GOP is one MoQ group with a single subgroup, and each frame is one object. At each GOP boundary the relay sends one
-telemetry sample $s_g$ as a JSON message of 229–232 bytes in one QUIC datagram on a session-level telemetry track. Only
-three fields drive decisions: $\hat w$ (bytes), $\hat r$ (µs), and the slow-start flag $ss$. The other fields are logged
-only: sequence number, relay timestamp, pacing rate, the CC's bandwidth estimate, an app-limited flag, and ECN CE/ECT(1)
-counts since the last report. At about one report per second (1.0–1.2 reports/s measured) this costs about 2 kbit/s, 0.4%
-of the lowest track; a binary encoding of the three decision fields would need about 20 bytes.
-
-### B.2 CWND and RTT smoothing
-
-The relay's Prague implementation keeps $\hat w_t = \alpha_w w_t + (1-\alpha_w)\hat w_{t-1}$ ($\alpha_w = 1/8$),
-updated on the first acknowledgment after each smoothed RTT; it is used only for reporting and does not change Prague.
-The RTT is QUIC's smoothed RTT ($\alpha_r = 1/8$) without further smoothing. The subscriber computes $T_g = 8\hat w/\hat r$
-and $\hat T_g = \alpha_T T_g + (1-\alpha_T)\hat T_{g-1}$ with $\alpha_T = 0.3$.
-
-### B.3 Startup warm-up and CWND convergence check
-
-Every session starts on low, ignores the first sample, and defers adaptation until $\hat w$ has converged and the CC has
-left slow start. The convergence check (Algorithm 2 in the paper) runs at each GOP boundary until $\hat w$ has
-converged and then always returns true:
-
-```
-Input: w_hat(t_g), GOP index g          State: conv = false, c_calm = 0, w_prev = undefined
-if conv: return conv
-if w_prev defined:
-    dw = |w_hat(t_g) - w_prev| / w_prev
-    c_calm = c_calm + 1 if dw < tau else 0          # calm GOP
-w_prev = w_hat(t_g)
-if g >= G_max or (g >= G_min and c_calm >= S): conv = true
-return conv
-```
-
-with $G_{\min}=3$, $G_{\max}=10$, $S=2$, $\tau=15\%$. Leaving slow start does not imply convergence, so the decision
-algorithm also requires $\neg ss$; decisions pause again only if the CC re-enters slow start. In the evaluation the
-warm-up lasts 4–9 GOPs.
-
-### B.4 Track switching and state resets
-
-Each decision moves at most one level. A switch is one SUBSCRIBE (Largest Object filter) whose track name carries the
-request ID of the old subscription; the relay accepts the new subscription and ends the old one. This is a relay-side
-convention, not part of the MoQ Transport specification: in MOQT draft-19, which the experiments negotiate, requests are carried
-on bidirectional request streams that begin with a request message such as SUBSCRIBE, UNSUBSCRIBE is not among these
-messages, and "implementations cancel a request by abruptly terminating any directions of the stream that are still
-open, using RESET_STREAM for a direction they are sending and STOP_SENDING for a direction they are receiving"
-(draft-ietf-moq-transport-19, Sec. 3.3.3).
-On a switch, $\hat T$, the RTT history $\mathcal R$, and the counters $c_{tp}$ and $c_{stab}$ restart; a downgrade sets the
-cool-down $C$; the warm-up is not repeated.
-
-### B.5 Parameters
-
-| Stage | Symbol | Meaning | Value |
-|---|---|---|---|
-| Relay | $\alpha_w$ | EWMA weight of $\hat w$ (per RTT) | 1/8 |
-| | $\alpha_r$ | smoothed-RTT weight (QUIC) | 1/8 |
-| Warm-up | $G_{\min}, G_{\max}$ | min./max. length (GOPs) | 3, 10 |
-| | $S, \tau$ | calm GOPs needed; max. $\hat w$ change | 2, 15% |
-| Downgrade | $\alpha_T$ | EWMA weight of $\hat T$ | 0.3 |
-| | $W$ | GOPs for $r_{\min}$ | 10 |
-| | $\rho, \delta$ | RTT ratio; RTT rise | 1.5, 2 ms |
-| | $k$ | rate margin (veto) of the RTT condition | 1.25 |
-| | $\theta$ | shortfall factor (2 GOPs) | 0.9 |
-| Upgrade | $D, C$ | calm GOPs; cool-down (GOPs) | 6, 12 |
-| | $\eta$ | throughput safety factor | 0.7 |
-
-These values were set empirically; they were not systematically optimized (see Section H, Parameter Exploration).
-
----
-
-## C. Extended Experimental Setup
-
-**Implementation.** MoQ Transport via imquic (development snapshot 0.0.2/alpha, MOQT drafts 16–19; the experiments
-negotiate draft-19) over picoquic with Prague CC for L4S. The publisher, relay, and subscriber were extended for LAMoQ
-signalling and adaptation.
-
-**Testbed.** Mininet on a single host: publisher and relay on one host, the subscriber behind an HTB-shaped
-relay–subscriber link with a DualPI2 queue. The base RTT is about 1 ms; Cascade is also run with 20 ms additional base
-RTT (Section F).
-
-**Video.** FFmpeg/libx264 (H.264/AVC), real time at 25 fps, 1 s GOPs (25 frames, no scene-cut keyframes). Four tracks:
-
-| Track | Resolution | Nominal bitrate |
-|---|---|---|
-| low | 360p | 450 kbit/s |
-| low-mid | 480p | 1150 kbit/s |
-| up-mid | 720p | 2850 kbit/s |
-| high | 1080p | 5850 kbit/s |
-
-The implementation converts the configured bitrate values to bit/s with a factor of 1024, so up-mid, configured as 2850,
-corresponds to about 2.92 Mb/s internally (low 0.46, low-mid 1.18, high 5.99 Mb/s). A track is *sustainable* if its
-nominal bitrate does not exceed the capacity. The delivered media rate exceeds the nominal bitrate by the MoQ framing
-(e.g., about 3.2 Mb/s for up-mid, Section A.1).
-
-**Network profiles.**
-
-| Category | Profile | Capacity (Mb/s) | Duration |
-|---|---|---|---|
-| Severe | Spike | 7.5 → 0.7 (at 20 s) → 4.0 (at 40 s) | 60 s |
-| | Cascade | 7.5 → 4.0 → 0.7 → 4.0 → 7.5, 30 s each | 150 s |
-| | Trace-Severe | 5G dataset, five 120 s segments | 120 s |
-| Moderate | Brief Dips | 7.5 with 0.5 s dips to 2.9, 1.3, 2.9, 1.3 (at 20, 40, 60, 80 s) | 100 s |
-| | Trace-Moderate | 4G dataset, five 120 s segments | 120 s |
-| Stable | Stable-tight | 4.45 constant | 120 s |
-| | Stable-wide | 15 constant | 120 s |
-| Supplementary | Cascade +20 ms | Cascade with 20 ms additional base RTT | 150 s |
-
-**Traces.** Trace-Severe uses the 5G dataset of D. Raca, D. Leahy, C. J. Sreenan, and J. J. Quinlan, "Beyond Throughput,
-The Next Generation: A 5G Dataset with Channel and Context Metrics," *Proc. ACM MMSys*, 2020, pp. 303–308,
-doi:[10.1145/3339825.3394938](https://doi.org/10.1145/3339825.3394938) (University College Cork; driving downloads).
-Trace-Moderate uses the 4G/LTE logs of J. van der Hooft, S. Petrangeli, T. Wauters, R. Huysegems, P. Rondao Alface,
-T. Bostoen, and F. De Turck, "HTTP/2-Based Adaptive Streaming of HEVC Video Over 4G/LTE Networks," *IEEE Communications
-Letters*, vol. 20, no. 11, pp. 2177–2180, 2016, doi:[10.1109/LCOMM.2016.2601087](https://doi.org/10.1109/LCOMM.2016.2601087)
-(Ghent University; vehicular logs). From each dataset, five 120 s windows at 1 s resolution from different logs, chosen at random among windows
-with a coefficient of variation of at least 0.25 before any ABR was run; each window is scaled to a median of 4 Mb/s and
-clamped to 0.2–10 Mb/s (per-segment statistics in Section E.2).
-
-**Runs.** 10 runs per synthetic profile and ABR; 25 per trace set (5 segments × 5 runs). Repetitions on the same segment
-share the network condition, so each trace set covers five conditions.
-
-**Replaced runs.** A run was repeated, for every ABR, if the player froze: live-edge lag above 30 s, or more than 10 s of
-video missing that stalls do not explain (GOPs within the evaluation horizon without any decoded frame while the player
-reported playback). Three of the 523 runs reported here were repeated under this rule, all of baselines and none of
-LAMoQ: Rate on Stable-tight (19 GOPs without decoded frames, 2.3 s of stall), Hybrid on Stable-tight (61 GOPs, 4.3 s),
-and the Reference on Spike (20 GOPs, no stall). In all kept runs of these configurations, missing GOPs are covered by
-stalls. The original runs are kept. Had they been retained, the QoE score would have been 4.08 instead of 4.14 for Rate
-and 3.95 instead of 4.16 for Hybrid on Stable-tight, and 2.76 instead of 3.01 for the Reference on Spike.
-
-**Playback model.** A headless player tracks buffer occupancy, stalls, and live-edge lag every 250 ms. After an initial
-buffer of 500 ms it records the live-edge lag as its baseline and plays at 1.05× (0.95×) when the lag is more than 100 ms
-above (below) the baseline. If the lag exceeds the baseline by more than 3 s, it moves the playhead forward to the
-baseline distance, keeping a 500 ms buffer; the skipped content is not counted as a stall.
-
-**ABRs.** LAMoQ, Rate, and Hybrid share the main adaptation mechanisms (one-level switching, startup warm-up, cool-down,
-and decisions at GOP granularity) but differ in their estimation signals and congestion-detection conditions. The
-Reference follows a separate capacity-aware selection rule.
-- **LAMoQ:** relay CC telemetry ($T_g$, $\hat r$), RTT condition with rate margin $k$, throughput-shortfall rule.
-- **Rate:** receiver-side estimate from per-object transfer times (measured from the first received byte), median per
-  GOP, EWMA with $\alpha_T = 0.3$; decisions when a new GOP begins; throughput-shortfall downgrade only (no RTT signal).
-- **Hybrid:** LAMoQ's rules (including the RTT condition and the rate margin) with a blended per-GOP estimate, in the
-  spirit of BANDIT's hybrid estimator (only its estimator is reused):
-  $T^{\mathrm{hyb}}_g = w_{cc}\,T_g + (1-w_{cc})\,T^{\mathrm{recv}}_g$ with
-  $w_{cc} = \min(0.9,\ \max(0.1,\ 0.7 + 0.2\,(1 - \mathrm{CV}_{\mathrm{rtt}})))$, where $\mathrm{CV}_{\mathrm{rtt}}$ is
-  the coefficient of variation of the relay RTT over the last (up to) 10 reports and $T^{\mathrm{recv}}_g$ is Rate's latest
-  per-GOP receiver estimate ($T_g$ if none exists yet). No loss term is used (the relay exports no loss fraction). The
-  blended value then enters the same EWMA ($\alpha_T = 0.3$) and rules as LAMoQ.
-- **Reference:** follows the scheduled capacity and selects the highest track whose nominal bitrate fits the capacity with a
-  10% margin, switching across several levels if needed; it ignores CC signals and is a benchmark, not an upper bound on
-  QoE (it stalls on Brief Dips, where it is omitted). It was not run on Cascade +20 ms.
-
----
-
-## D. Performance Metrics and QoE
-
-- **Stall time:** total time the player is stalled (buffer empty), within the nominal session duration $T$.
-- **Live-edge lag:** delay between the live edge and the frame being played; $\bar L$ is its mean over the session.
-- **Quality switches:** *activated* switches per minute, i.e. switches whose first object of the new track arrived.
-  Decisions superseded before activation are not counted. Track shares refer to the *requested* track; upgrade counts
-  refer to decisions.
-- **Playback-rate deviation:** mean $|1-r|$ over the player samples ($r$ = playback rate).
-- **VMAF:** computed on all **decoded** frames, upscaled to the source resolution, including frames later skipped by a
-  resynchronization (the skipped duration is not logged). Per-GOP scores are averaged per frame.
-
-**Fixed-horizon QoE.** Each run is evaluated over the nominal duration $T$ (Spike 60 s, Cascade 150 s, Brief Dips
-100 s, stable profiles and traces 120 s), counted from the first ABR metrics record of the run (the first GOP report after the subscription):
-
-$$Q_{\mathrm{raw}} = \bar V - b\,\frac{T_{\mathrm{stall}}}{T} - c\,\overline{|1-r|} - S - g\,\bar L, \qquad \mathrm{QoE} = 1 + \frac{4\,Q_{\mathrm{raw}}}{100}$$
-
-- $\bar V$: sum of per-GOP VMAF divided by the nominal number of GOPs; GOPs without decoded frames contribute zero.
-- $S$: sum of absolute VMAF changes between consecutive GOPs with valid scores, divided by the nominal number of GOPs.
-- $b = 100$, $c = 54.2$ (mean VMAF of the 360p track, 54.216), $g = 2$ (one second of mean lag costs as much as 2% of
-  stalled time).
-- QoE is computed per run and then averaged; 95% confidence intervals use the t-distribution. The rescaled score is
-  **not bounded** to [1, 5] (it is negative for some Rate runs on Trace-Severe) and is not a subjective MOS.
-
----
-
-## E. Extended Evaluation Results
-
-### E.1 Full results
+### B.1 Full results
 
 Mean ± 95% CI over runs (t-distribution); VMAF and QoE are dimensionless, stall and lag in seconds, switches are
 activated switches per minute, rate dev. is the playback-rate deviation in %. For the trace sets, the interval is a
-descriptive run-level interval over 25 runs on five segments (five conditions, Section E.2). The ablation variant is
-reported in Section G.
+descriptive run-level interval over 25 runs on five segments (five conditions, Section B.2). The ablation variant is
+reported in Section D.
 
 | Scenario | ABR | n | VMAF | Stall (s) | Lag (s) | Sw/min | Rate dev. | QoE |
 |---|---|---|---|---|---|---|---|---|
@@ -397,7 +216,7 @@ reported in Section G.
 
 *Stall time vs. VMAF across severe, moderate, and stable scenarios (mean ± 95% CI; colour: ABR, marker: profile; Reference hollow). The x-axis is symmetric-logarithmic (linear below 1 s). Up and to the left is better. Reference is omitted for Brief Dips and unavailable for Cascade +20 ms.*
 
-### E.2 Trace segments
+### B.2 Trace segments
 
 Capacity statistics (Mb/s; seconds below the lowest track) and mean QoE of five runs per segment. The sign of the
 LAMoQ–Rate QoE difference is the same on all five segments of each set: LAMoQ is higher on every Trace-Severe segment,
@@ -416,7 +235,7 @@ Rate on every Trace-Moderate segment.
 |  | 4 | 4.40 | 1.71 | 1 | 3.05 | 3.78 |
 |  | 5 | 4.19 | 1.31 | 0 | 3.17 | 3.88 |
 
-### E.3 Severe scenarios: response, sustainable track, and recovery
+### B.3 Severe scenarios: response, sustainable track, and recovery
 
 ![Cascade run 10](figures/cascade_run10.png)
 
@@ -449,7 +268,7 @@ so it attempts one-level upgrades that the downgrade rule reverses: on average 2
 Cascade run, 4.6 per Trace-Severe run, 2.6 per Trace-Moderate run, and none on the stable profiles. After the capacity
 recovers, the 12-GOP cool-down delays the return to up-mid by about 12 s.
 
-### E.4 Moderate scenarios
+### B.4 Moderate scenarios
 
 ![Brief Dips](figures/briefdips_run.png)
 
@@ -460,7 +279,7 @@ Short dips raise the RTT enough to trigger a downgrade, and the conservative upg
 cool-down) keeps LAMoQ below the sustainable track for many seconds; Rate does not downgrade in response to the evaluated 0.5 s dips.
 LAMoQ therefore stalls and lags less than Rate but loses 6–13 VMAF points and has a lower QoE.
 
-### E.5 Stable scenarios
+### B.5 Stable scenarios
 
 Stable-tight sustains up-mid but not high; on Stable-wide delivery stays application-limited even on high. Time until the
 first object of the highest sustainable track and share of the session with that track requested:
@@ -478,7 +297,7 @@ the logs.
 
 ---
 
-## F. RTT Sensitivity
+## C. RTT Sensitivity
 
 **Upgrades at higher RTT.** LAMoQ upgrades to high on Stable-wide but not beyond low-mid on Cascade with 20 ms additional
 base RTT. Prague's CWND under application-limited delivery is similarly small in both cases (4–5 kB), so
@@ -525,7 +344,7 @@ scale-aware RTT threshold is future work.
 
 ---
 
-## G. Rate-Margin Ablation
+## D. Rate-Margin Ablation
 
 LAMoQ-NoVeto removes only the rate margin $k$ from the RTT condition; the thresholds, the throughput-shortfall rule, and
 the upgrade rule are unchanged:
@@ -553,7 +372,7 @@ the upgrade rule are unchanged:
 | Cascade +20 ms | LAMoQ | 10 | 67.0 ± 0.9 | 0.0 ± 0.1 | 0.54 ± 0.01 | 1.2 ± 0.0 | 0.1 ± 0.0 | 3.49 ± 0.04 |
 |  | LAMoQ-NoVeto | 3 | 66.1 ± 6.2 | 0.1 ± 0.4 | 0.58 ± 0.04 | 1.2 ± 0.0 | 0.2 ± 0.3 | 3.44 ± 0.22 |
 
-Mean ± 95% CI over runs, units as in E.1. The rate margin suppresses RTT-based downgrades when the CC-derived rate
+Mean ± 95% CI over runs, units as in B.1. The rate margin suppresses RTT-based downgrades when the CC-derived rate
 estimate indicates sufficient headroom for the current track: on Stable-tight LAMoQ-NoVeto switches 3.3
 instead of 1.0 times per minute and reaches a QoE of 3.89 instead of 4.18. It raises QoE on Spike, Cascade, Brief Dips,
 and Trace-Moderate, but adds stall on Trace-Moderate (0.3 → 1.9 s) and lowers QoE on Trace-Severe by 0.07. The ablation
@@ -561,7 +380,7 @@ supports including the margin; it does not show that $k = 1.25$ is optimal.
 
 ---
 
-## H. Parameter Exploration
+## E. Parameter Exploration
 
 Experimental investigation of adaptation parameters and design alternatives that informed the development of LAMoQ.
 
