@@ -9,12 +9,25 @@ Notation follows the paper: quality tracks **low, low-mid, up-mid, high**; $\hat
 $\hat r$ smoothed RTT, $T_g = 8\hat w/\hat r$ the CWND/RTT rate estimate at GOP $g$ and $\hat T_g$ its EWMA.
 "QoE" always denotes the rescaled score defined in the paper, including the live-edge lag penalty.
 
+**How to read this document.** Each part extends one part of the paper and starts with its key takeaways; the
+tables and figures that follow give the details.
+
+| In the paper | Extended here |
+|---|---|
+| Section III, Fig. 1 (L4S transport characterization) | [A](#a-additional-transport-characterization) |
+| Section VI, Tables IV and V, Figs. 4 and 5 (results) | [B](#b-extended-evaluation-results) |
+| Cascade +20 ms in Tables IV and V | [C](#c-rtt-sensitivity) |
+| Rate margin $k$ in the RTT condition (Eq. (3)) | [D](#d-rate-margin-ablation) |
+| Parameters in Table II | [E](#e-parameter-exploration) |
+
 **Contents**
-- [A. Additional Transport Characterization](#a-additional-transport-characterization)
-- [B. Extended Evaluation Results](#b-extended-evaluation-results)
-- [C. RTT Sensitivity](#c-rtt-sensitivity)
-- [D. Rate-Margin Ablation](#d-rate-margin-ablation)
-- [E. Parameter Exploration](#e-parameter-exploration)
+- [A. Additional Transport Characterization](#a-additional-transport-characterization): why RTT and CWND/RTT are usable
+  ABR signals on an L4S path, and where CWND/RTT is limited.
+- [B. Extended Evaluation Results](#b-extended-evaluation-results): all metrics with confidence intervals, the trace
+  segments, and the adaptation behavior on severe, moderate, and stable profiles.
+- [C. RTT Sensitivity](#c-rtt-sensitivity): LAMoQ on Cascade with 20 ms additional base RTT.
+- [D. Rate-Margin Ablation](#d-rate-margin-ablation): LAMoQ with and without the rate margin $k$.
+- [E. Parameter Exploration](#e-parameter-exploration): how the parameters were chosen and which variants were tried.
 
 ---
 
@@ -24,12 +37,13 @@ Section III of the paper (L4S Transport Characterization) compares the signals a
 an L4S path and on conventional paths, using live MoQ traffic **without ABR** (a fixed track) and the same QUIC stack
 (picoquic) for all congestion controllers (CCs). This part gives the setup and the complete measurements.
 
-**Summary.**
+**Key takeaways.**
 - Over L4S (Prague and DualPI2), the median queueing delay stays below 1 ms, against about 5–18 ms for CUBIC and BBRv1
   over FQ-CoDel (A.3).
 - With a 2 ms absolute RTT threshold, Prague raises almost no false alarms under constant capacity (0.4/min, against
-  31–40/min for CUBIC and BBRv1 over FQ-CoDel), and the RTT rises by only about 3 ms after a 10→2 Mb/s drop; at a 20 ms base RTT the relative threshold
-  therefore does not fire, and LAMoQ detects this drop through its throughput condition (A.3, A.4).
+  31–40/min for CUBIC and BBRv1 over FQ-CoDel) (A.4).
+- After a 10→2 Mb/s drop, Prague's RTT rises by only about 3 ms. At a 20 ms base RTT the relative threshold therefore
+  does not fire, and LAMoQ detects this drop through its throughput condition (A.3, A.4).
 - Under application-limited delivery, CWND/RTT reflects the congestion window rather than the spare capacity; after the
   drop, every CC's per-GOP CWND/RTT falls below 1.25 times the new capacity within about 1 s (A.5).
 - Prague uses about 75% of a 4 Mb/s link under network-limited delivery (A.6).
@@ -205,14 +219,30 @@ of the remaining under-utilization was not identified.
 
 ## B. Extended Evaluation Results
 
+This part extends Section VI (Results) of the paper. B.1 gives all metrics with confidence intervals (the paper's
+Tables IV and V in one table) and the stall–VMAF figure; B.2 the individual trace segments; B.3–B.5 the adaptation
+behavior behind the severe, moderate, and stable results. The Cascade +20 ms results are in Part C, the rate-margin
+ablation in Part D.
+
+**Key takeaways** (as in the paper):
+- **Severe drops** (Spike, Cascade, Trace-Severe). On Spike and Cascade, LAMoQ requests a lower track 0.2 s after the drop, against 15.7 s or
+  no downgrade at all for Rate (B.3). Its stall time is 4.4–6.7 s against 15.0–43.8 s for Rate, and it has the highest
+  mean QoE among LAMoQ, Rate, and Hybrid, at the cost of more quality switches (5.0–8.0 vs. 1.8–2.2 per minute) (B.1).
+- **Moderate variations** (Brief Dips, Trace-Moderate). LAMoQ still stalls less than Rate, but short RTT rises trigger
+  downgrades and the conservative upgrade rule delays the return, so its VMAF and QoE are lower than Rate's (3.32 vs. 3.78
+  and 3.15 vs. 3.74) (B.4). On the trace sets, the sign of the LAMoQ–Rate QoE difference is the same on every segment (B.2).
+- **Stable capacity** (Stable-tight, Stable-wide). All ABRs reach the highest sustainable track within about 12–21 s and
+  their QoE differs by at most 0.15 (B.5).
+- **Trial upgrades.** On the low track, delivery is application-limited and $T_g$ overestimates the capacity, so LAMoQ
+  makes one-level upgrades that are reversed within 3 s (about 2–5 per run on severe and moderate profiles) (B.3).
+
 ### B.1 Full results
 
-Mean ± 95% CI over runs (t-distribution); VMAF and QoE are dimensionless, stall and lag in seconds, switches are
-activated switches per minute, rate dev. is the playback-rate deviation in %. For the trace sets, the interval is a
-descriptive run-level interval over 25 runs on five segments (five conditions, Section B.2). The ablation variant is
-reported in Section D.
+Mean ± 95% CI over runs (t-distribution); VMAF and QoE are dimensionless, stall and lag in seconds. QS: activated
+quality switches per minute; PR: playback-rate deviation in % (abbreviations as in the paper's Table IV). For the trace
+sets, the interval is a descriptive run-level interval over 25 runs on five segments (five conditions, Section B.2).
 
-| Scenario | ABR | n | VMAF | Stall (s) | Lag (s) | Sw/min | Rate dev. | QoE |
+| Scenario | ABR | n | VMAF | Stall (s) | Lag (s) | QS (/min) | PR (%) | QoE |
 |---|---|---|---|---|---|---|---|---|
 | Spike | LAMoQ | 10 | 60.1 ± 1.5 | 6.7 ± 3.9 | 2.09 ± 0.77 | 6.7 ± 0.3 | 2.4 ± 0.7 | 2.37 ± 0.35 |
 |  | Rate | 10 | 65.0 ± 0.7 | 15.0 ± 0.1 | 7.40 ± 0.01 | 2.0 ± 0.0 | 0.3 ± 0.0 | 1.83 ± 0.05 |
@@ -229,6 +259,7 @@ reported in Section D.
 | Brief Dips | LAMoQ | 10 | 75.3 ± 1.5 | 2.1 ± 0.6 | 0.85 ± 0.13 | 7.7 ± 0.8 | 2.5 ± 0.5 | 3.32 ± 0.07 |
 |  | Rate | 10 | 81.6 ± 0.9 | 4.4 ± 2.9 | 1.59 ± 0.76 | 1.6 ± 0.2 | 0.8 ± 0.4 | 3.78 ± 0.23 |
 |  | Hybrid | 10 | 77.8 ± 1.5 | 4.3 ± 1.9 | 1.22 ± 0.26 | 6.7 ± 0.4 | 3.2 ± 0.1 | 3.38 ± 0.15 |
+|  | Reference* | 10 | 80.7 ± 3.1 | 14.1 ± 3.7 | 2.44 ± 0.50 | 3.0 ± 0.0 | 3.0 ± 0.7 | 3.13 ± 0.30 |
 | Trace-Moderate | LAMoQ | 25 | 68.9 ± 1.0 | 1.9 ± 1.1 | 0.73 ± 0.10 | 7.8 ± 0.3 | 1.1 ± 0.3 | 3.15 ± 0.09 |
 |  | Rate | 25 | 82.1 ± 0.9 | 6.6 ± 1.3 | 1.63 ± 0.22 | 1.2 ± 0.2 | 2.9 ± 0.3 | 3.74 ± 0.11 |
 |  | Hybrid | 25 | 70.3 ± 0.9 | 1.1 ± 0.6 | 0.66 ± 0.06 | 7.6 ± 0.5 | 0.8 ± 0.3 | 3.25 ± 0.06 |
@@ -242,17 +273,25 @@ reported in Section D.
 |  | Hybrid | 10 | 85.7 ± 0.6 | 1.7 ± 1.3 | 0.70 ± 0.11 | 1.6 ± 0.2 | 1.6 ± 1.1 | 4.16 ± 0.09 |
 |  | Reference | 10 | 91.3 ± 0.1 | 0.7 ± 1.0 | 0.66 ± 0.12 | 0.5 ± 0.0 | 0.7 ± 0.9 | 4.52 ± 0.06 |
 
+\*Reference on Brief Dips is omitted from the paper's tables (marked "–") because it stalls at the dips; its results are
+given here for completeness. It follows the scheduled capacity, so it switches down at each 0.5 s dip and back to high
+about 0.5 s later; with 1 s GOPs the new track arrives only after the dip, and the time until the first object of the
+returning high track grows from dip to dip, so each dip ends in a stall. Its QoE (3.13) is below LAMoQ's (3.32), with
+overlapping confidence intervals. Reference is unavailable for Cascade +20 ms (see Part C).
+
 ![Stall vs VMAF](figures/stall_vmaf.png)
 
-*Stall time vs. VMAF across severe, moderate, and stable scenarios (mean ± 95% CI; colour: ABR, marker: profile; Reference hollow). The x-axis is symmetric-logarithmic (linear below 1 s). Up and to the left is better. Reference is omitted for Brief Dips and unavailable for Cascade +20 ms.*
+*Stall time vs. VMAF across severe, moderate, and stable scenarios, as Fig. 5 of the paper (mean ± 95% CI; colour: ABR,
+marker: profile; Reference hollow). The x-axis is symmetric-logarithmic (linear below 1 s). Up and to the left is better.
+As in the paper, Reference is not shown for Brief Dips and is unavailable for Cascade +20 ms.*
 
 ### B.2 Trace segments
 
-Capacity statistics (Mb/s; seconds below the lowest track) and mean QoE of five runs per segment. The sign of the
+Capacity statistics in Mb/s, the time during which the capacity is below the bitrate of the lowest track (0.46 Mb/s), i.e. when even the lowest track cannot be sustained, and the mean QoE of five runs per segment. The sign of the
 LAMoQ–Rate QoE difference is the same on all five segments of each set: LAMoQ is higher on every Trace-Severe segment,
 Rate on every Trace-Moderate segment.
 
-| Trace | Segment | Mean capacity | Std | Seconds < 0.46 Mb/s | QoE LAMoQ | QoE Rate |
+| Trace | Segment | Mean capacity | Std | Time below lowest track (s) | QoE LAMoQ | QoE Rate |
 |---|---|---|---|---|---|---|
 | Severe | 1 | 3.69 | 2.84 | 23 | 2.20 | 0.57 |
 |  | 2 | 3.85 | 2.01 | 10 | 2.55 | 1.49 |
@@ -269,10 +308,12 @@ Rate on every Trace-Moderate segment.
 
 ![Cascade run 10](figures/cascade_run10.png)
 
-*Cascade, run 10 (median QoE for LAMoQ and Rate): (a) capacity and requested quality (360p–1080p at their nominal bitrates);
-(b) throughput estimates: per-GOP values (LAMoQ $T_g$: dots; Rate: squares) and their EWMAs; (c) relay-reported RTT with adaptation
-events, annotated with each ABR's first downgrade decision after the drop (LAMoQ +0.2 s, Rate +14 s); red markers are upgrades that
-were reversed; (d) playback stalls. Shaded: 0.7 Mb/s phase.*
+*Cascade, run 10 (median QoE for LAMoQ and Rate), as Fig. 4 of the paper: (a) capacity and requested quality (360p–1080p,
+i.e. low to high, at their nominal bitrates); (b) throughput estimates: per-GOP values (LAMoQ $T_g$: dots; Rate: squares)
+and their EWMAs; (c) LAMoQ's relay-reported RTT with adaptation events: LAMoQ downgrades by the RTT condition ("RTT
+trigger") or the throughput condition ("Rate-shortfall trigger"), LAMoQ upgrades (red: reversed within 3 s, "failed
+upgrade"), and Rate's downgrades; the annotations give each ABR's first downgrade decision after the drop (LAMoQ +0.2 s,
+Rate +14 s in this run); (d) playback stalls. Shaded: 0.7 Mb/s phase.*
 
 When the capacity drops to 0.7 Mb/s, LAMoQ's RTT condition requests a lower track within one GOP; a second downgrade one
 GOP later requests the sustainable low track. Rate's per-GOP estimate is accurate once a GOP arrives, but an up-mid GOP
@@ -291,7 +332,7 @@ which still exceeds the capacity. Medians over ten runs (seconds after the sched
 Times in seconds after the scheduled change, median over ten runs (number of runs in parentheses when not all respond);
 stall: mean over runs within the low-capacity phase. "none": no such event within the phase; "n/a": the track was never left. Playback of the new track is not logged
 separately; the first object marks its activation. Every LAMoQ downgrade in the evaluation is explained by either the RTT
-condition or the throughput-shortfall rule.
+condition or the throughput condition.
 
 **Trial upgrades.** While LAMoQ is on the low track, delivery is application-limited and $T_g$ overestimates the capacity,
 so it attempts one-level upgrades that the downgrade rule reverses: on average 2.1 reversed upgrades (within 3 s) per
@@ -302,12 +343,16 @@ recovers, the 12-GOP cool-down delays the return to up-mid by about 12 s.
 
 ![Brief Dips](figures/briefdips_run.png)
 
-*Brief Dips, median-QoE runs (LAMoQ run 10, Rate run 4); panels as above. In this run each dip triggers at least one
-RTT-based downgrade of LAMoQ, which returns to high 11–31 s later; Rate does not react to the dips.*
+*Brief Dips, median-QoE runs (LAMoQ run 10, Rate run 4); panels as in the Cascade figure (B.3). Capacity 7.5 Mb/s with
+four 0.5 s dips (to 2.9 Mb/s at 20 and 60 s, to 1.3 Mb/s at 40 and 80 s; shaded). In this run each dip triggers at least
+one RTT-based downgrade of LAMoQ, which returns to high 11–31 s later; Rate does not react to the dips.*
 
-Short dips raise the RTT enough to trigger a downgrade, and the conservative upgrade path (six stable GOPs, 12-GOP
-cool-down) keeps LAMoQ below the sustainable track for many seconds; Rate does not downgrade in response to the evaluated 0.5 s dips.
-LAMoQ therefore stalls and lags less than Rate but loses 6–13 VMAF points and has a lower QoE.
+On both moderate profiles LAMoQ stalls and lags less than Rate but has lower VMAF (6.3 points on Brief Dips, 13.2 on
+Trace-Moderate) and a lower QoE (3.32 vs. 3.78 and 3.15 vs. 3.74); Rate's QoE is higher on all five Trace-Moderate
+segments (B.2). This follows from LAMoQ's asymmetric adaptation: a short dip raises the RTT enough to trigger a downgrade,
+and the conservative upgrade path (six stable GOPs, 12-GOP cool-down) then keeps LAMoQ below the sustainable track for
+many seconds, whereas Rate does not downgrade during the evaluated 0.5 s dips. Hybrid reaches a slightly higher mean QoE
+than LAMoQ on both profiles (3.38 and 3.25).
 
 ### B.5 Stable scenarios
 
@@ -329,6 +374,23 @@ the logs.
 
 ## C. RTT Sensitivity
 
+The main evaluation runs at the testbed's default base RTT of about 1 ms. To assess the effect of a higher RTT, Cascade
+was repeated with 20 ms of additional base RTT on the relay–subscriber link ("Cascade +20 ms"); the paper reports it in
+Tables IV and V and discusses it in Sections III and VI.
+
+**Key takeaways** (as in the paper):
+- **Fast downgrades still work.** The drop to 0.7 Mb/s raises LAMoQ's RTT by about 30 ms (43 ms at the default base RTT),
+  so its RTT condition still triggers a downgrade within one GOP. LAMoQ and Hybrid have negligible stalls (0.0 and 0.1 s),
+  against 46.9 s for Rate.
+- **Upgrades are limited.** Under application-limited delivery, Prague's CWND stays small (4–5 kB), so the CC-derived
+  estimate $T_g$ falls with the higher RTT. LAMoQ and Hybrid therefore never request a track above low-mid, and the
+  negligible stalls reflect conservative track selection as well as fast congestion response.
+- **Moderate drops are detected less easily.** Above a base RTT of 4 ms the relative threshold requires a larger RTT rise
+  than the absolute one, so moderate capacity reductions may not trigger the RTT condition (Part A.4). Removing the
+  relative threshold did not consistently improve QoE.
+- **The Reference is unavailable** on Cascade +20 ms: it froze in all runs because Prague delivers far less than the link
+  capacity at this RTT.
+
 **Upgrades at higher RTT.** LAMoQ upgrades to high on Stable-wide but not beyond low-mid on Cascade with 20 ms additional
 base RTT. Prague's CWND under application-limited delivery is similarly small in both cases (4–5 kB), so
 $T_g = 8\cdot\mathrm{CWND}/\mathrm{RTT}$ scales with the inverse RTT. An upgrade requires $\eta\hat T_g$ to exceed the next
@@ -348,6 +410,14 @@ grouped by requested track. Why the window stays small was not verified.
 high for 39% of the session and reaches a sustainable track after the drop in only three of ten runs. The drop still
 raises LAMoQ's RTT by about 30 ms (about 43 ms at the default base RTT) and triggers its RTT condition within one GOP. LAMoQ's negligible stall time therefore
 reflects both its conservative track selection before the drop and its fast congestion response.
+
+**Reference on Cascade +20 ms.** The Reference froze in all 13 runs (live-edge lag of about 63 s, above the 30 s
+freeze limit), so no valid results exist and it is omitted from the paper's tables. It selects the high track at 7.5 Mb/s, as
+its rule intends, but at about 21 ms RTT Prague's window stays at about 7 kB with about 24% CE-marked packets and delivers
+only about 2.6 Mb/s on the 7.5 Mb/s link. Capacity-based selection therefore overloads the connection; the relay forwards far
+more objects than the subscriber receives, most likely because unfinished GOP streams queued at the relay delay newer
+objects (not traced at stream level). This mismatch between the link capacity and Prague's sending rate
+does not occur at the default base RTT, where a similar window yields about 8 Mb/s.
 
 | ABR | Stall (s) | VMAF | QoE | Share up-mid or high | Sustainable track: first object (s) |
 |---|---|---|---|---|---|
@@ -369,41 +439,54 @@ default base RTT of about 1 ms):
 
 **Limitations.** In the evaluated higher-RTT scenario, CWND/RTT under application-limited delivery underestimates the
 available capacity, limiting quality upgrades, and the relative RTT threshold reduces sensitivity to moderate capacity
-reductions. A
-scale-aware RTT threshold is future work.
+reductions. Adaptive RTT thresholds are future work, as stated in the paper's conclusion.
 
 ---
 
 ## D. Rate-Margin Ablation
 
-LAMoQ-NoVeto removes only the rate margin $k$ from the RTT condition; the thresholds, the throughput-shortfall rule, and
+The rate margin $k$ is part of LAMoQ's RTT condition (Eq. (3) in the paper): an RTT rise alone does not necessarily mean
+that the current track is unsustainable, for example when the track's own traffic raises the RTT. LAMoQ therefore
+downgrades on an RTT rise only if the per-GOP estimate also shows insufficient headroom, $T_g < k R_\ell$. This part
+compares LAMoQ with and without this margin; the paper summarizes the result in its discussion of design trade-offs.
+
+**Key takeaways** (as in the paper):
+- **Fewer unnecessary switches.** On Stable-tight, the margin reduces quality switches from 3.3 to 1.0 per minute and raises
+  QoE from 3.89 to 4.18.
+- **Higher QoE on four of five variable-capacity profiles** (Spike, Cascade, Brief Dips, Trace-Moderate); on Trace-Severe
+  QoE is 0.07 lower with the margin.
+- **Cost:** more stall time on Trace-Moderate (1.9 instead of 0.3 s).
+- The ablation supports including the margin; it does not show that $k = 1.25$ is optimal (how $k$ was chosen: Part E.1).
+
+The variant "LAMoQ without k" removes only the rate margin $k$ from the RTT condition; the thresholds, the throughput condition, and
 the upgrade rule are unchanged:
 
-- LAMoQ-NoVeto: $\kappa_{\mathrm{rtt}} = \left(\hat r_{t_g}/r_{\min} > \rho\right) \land \left(\hat r_{t_g} - r_{\min} > \delta\right)$
+- LAMoQ without k: $\kappa_{\mathrm{rtt}} = \left(\hat r_{t_g}/r_{\min} > \rho\right) \land \left(\hat r_{t_g} - r_{\min} > \delta\right)$
 - LAMoQ: $\kappa_{\mathrm{rtt}} \land \left(T_g < k\,R_\ell\right)$ with $k = 1.25$, i.e. an RTT rise is ignored while the per-GOP
   CC estimate still shows at least $k$ times the current track's bitrate.
 
-| Scenario | Variant | n | VMAF | Stall (s) | Lag (s) | Switches/min | Rate dev. (%) | QoE |
+| Scenario | Variant | n | VMAF | Stall (s) | Lag (s) | QS (/min) | PR (%) | QoE |
 |---|---|---|---|---|---|---|---|---|
 | Spike | LAMoQ | 10 | 60.1 ± 1.5 | 6.7 ± 3.9 | 2.09 ± 0.77 | 6.7 ± 0.3 | 2.4 ± 0.7 | 2.37 ± 0.35 |
-|  | LAMoQ-NoVeto | 10 | 59.3 ± 3.7 | 6.4 ± 2.9 | 2.24 ± 0.65 | 7.5 ± 1.0 | 2.2 ± 0.6 | 2.29 ± 0.19 |
+|  | LAMoQ without k | 10 | 59.3 ± 3.7 | 6.4 ± 2.9 | 2.24 ± 0.65 | 7.5 ± 1.0 | 2.2 ± 0.6 | 2.29 ± 0.19 |
 | Cascade | LAMoQ | 10 | 72.9 ± 0.7 | 4.4 ± 0.7 | 1.20 ± 0.18 | 5.0 ± 0.2 | 2.7 ± 0.4 | 3.35 ± 0.06 |
-|  | LAMoQ-NoVeto | 10 | 67.8 ± 1.7 | 6.5 ± 2.5 | 1.41 ± 0.36 | 5.8 ± 0.5 | 2.6 ± 0.7 | 3.07 ± 0.08 |
+|  | LAMoQ without k | 10 | 67.8 ± 1.7 | 6.5 ± 2.5 | 1.41 ± 0.36 | 5.8 ± 0.5 | 2.6 ± 0.7 | 3.07 ± 0.08 |
 | Trace-Severe | LAMoQ | 25 | 56.7 ± 1.1 | 6.5 ± 0.9 | 1.61 ± 0.17 | 8.0 ± 0.3 | 3.9 ± 0.2 | 2.39 ± 0.06 |
-|  | LAMoQ-NoVeto | 25 | 54.1 ± 0.6 | 5.3 ± 0.8 | 1.23 ± 0.16 | 7.6 ± 0.4 | 3.6 ± 0.3 | 2.46 ± 0.05 |
+|  | LAMoQ without k | 25 | 54.1 ± 0.6 | 5.3 ± 0.8 | 1.23 ± 0.16 | 7.6 ± 0.4 | 3.6 ± 0.3 | 2.46 ± 0.05 |
 | Brief Dips | LAMoQ | 10 | 75.3 ± 1.5 | 2.1 ± 0.6 | 0.85 ± 0.13 | 7.7 ± 0.8 | 2.5 ± 0.5 | 3.32 ± 0.07 |
-|  | LAMoQ-NoVeto | 10 | 71.4 ± 2.8 | 2.6 ± 0.8 | 0.96 ± 0.19 | 8.3 ± 0.9 | 2.5 ± 0.6 | 3.14 ± 0.16 |
+|  | LAMoQ without k | 10 | 71.4 ± 2.8 | 2.6 ± 0.8 | 0.96 ± 0.19 | 8.3 ± 0.9 | 2.5 ± 0.6 | 3.14 ± 0.16 |
 | Trace-Moderate | LAMoQ | 25 | 68.9 ± 1.0 | 1.9 ± 1.1 | 0.73 ± 0.10 | 7.8 ± 0.3 | 1.1 ± 0.3 | 3.15 ± 0.09 |
-|  | LAMoQ-NoVeto | 25 | 56.2 ± 1.0 | 0.3 ± 0.3 | 0.60 ± 0.05 | 9.1 ± 0.2 | 0.3 ± 0.1 | 2.81 ± 0.05 |
+|  | LAMoQ without k | 25 | 56.2 ± 1.0 | 0.3 ± 0.3 | 0.60 ± 0.05 | 9.1 ± 0.2 | 0.3 ± 0.1 | 2.81 ± 0.05 |
 | Stable-tight | LAMoQ | 10 | 83.0 ± 0.5 | 0.0 ± 0.1 | 0.59 ± 0.01 | 1.0 ± 0.0 | 0.2 ± 0.0 | 4.18 ± 0.03 |
-|  | LAMoQ-NoVeto | 5 | 78.5 ± 6.8 | 0.0 ± 0.0 | 0.55 ± 0.12 | 3.3 ± 4.3 | 0.1 ± 0.0 | 3.89 ± 0.48 |
+|  | LAMoQ without k | 5 | 78.5 ± 6.8 | 0.0 ± 0.0 | 0.55 ± 0.12 | 3.3 ± 4.3 | 0.1 ± 0.0 | 3.89 ± 0.48 |
 | Stable-wide | LAMoQ | 10 | 85.8 ± 0.6 | 0.1 ± 0.2 | 0.60 ± 0.02 | 1.6 ± 0.2 | 0.2 ± 0.1 | 4.27 ± 0.06 |
-|  | LAMoQ-NoVeto | 5 | 84.0 ± 2.5 | 0.7 ± 1.4 | 0.65 ± 0.13 | 2.5 ± 1.5 | 0.7 ± 1.1 | 4.12 ± 0.23 |
+|  | LAMoQ without k | 5 | 84.0 ± 2.5 | 0.7 ± 1.4 | 0.65 ± 0.13 | 2.5 ± 1.5 | 0.7 ± 1.1 | 4.12 ± 0.23 |
 | Cascade +20 ms | LAMoQ | 10 | 67.0 ± 0.9 | 0.0 ± 0.1 | 0.54 ± 0.01 | 1.2 ± 0.0 | 0.1 ± 0.0 | 3.49 ± 0.04 |
-|  | LAMoQ-NoVeto | 3 | 66.1 ± 6.2 | 0.1 ± 0.4 | 0.58 ± 0.04 | 1.2 ± 0.0 | 0.2 ± 0.3 | 3.44 ± 0.22 |
+|  | LAMoQ without k | 3 | 66.1 ± 6.2 | 0.1 ± 0.4 | 0.58 ± 0.04 | 1.2 ± 0.0 | 0.2 ± 0.3 | 3.44 ± 0.22 |
 
-Mean ± 95% CI over runs, units as in B.1. The rate margin suppresses RTT-based downgrades when the CC-derived rate
-estimate indicates sufficient headroom for the current track: on Stable-tight LAMoQ-NoVeto switches 3.3
+Mean ± 95% CI over runs, units as in B.1; LAMoQ without k has fewer runs on the stable profiles (5) and on Cascade +20 ms
+(3), so its intervals there are wide. The rate margin suppresses RTT-based downgrades when the CC-derived rate
+estimate indicates sufficient headroom for the current track: on Stable-tight LAMoQ without k switches 3.3
 instead of 1.0 times per minute and reaches a QoE of 3.89 instead of 4.18. It raises QoE on Spike, Cascade, Brief Dips,
 and Trace-Moderate, but adds stall on Trace-Moderate (0.3 → 1.9 s) and lowers QoE on Trace-Severe by 0.07. The ablation
 supports including the margin; it does not show that $k = 1.25$ is optimal.
@@ -428,21 +511,24 @@ all evaluation scenarios, and Cascade +20 ms was not used for any parameter choi
 Although parameter exploration and evaluation use overlapping network profiles, no scenario-specific parameter tuning
 is performed. Validation on independent network profiles remains future work.
 
-### E.2 Exploration of an earlier variant
+### E.2 Exploration on LAMoQ without k
 
-The initial design exploration was conducted before the rate margin $k$ was introduced. Parameters and selected
-adaptation mechanisms were varied individually on the earlier LAMoQ variant (equivalent to LAMoQ-NoVeto). Although all
+The initial design exploration was conducted before the rate margin $k$ was introduced, on **LAMoQ without k**: the
+final LAMoQ with all parameters as in the paper's Table II, but without the rate margin in the RTT condition (the variant
+of Part D). Starting from this baseline, one parameter or adaptation mechanism was changed at a time. The baseline row
+"LAMoQ without k" below uses the same runs as in Part D for Spike, Cascade, Brief Dips, and Stable-tight; for the trace
+sets it covers only the two segments used here. Although all
 nine modifications improved QoE on Brief Dips, most introduced additional stalls under severe capacity variations or
 reduced QoE elsewhere. These observations motivated the introduction of the rate margin rather than further parameter
 tuning. The exploration informed the development of LAMoQ but is not a sensitivity analysis of the final algorithm; a
 systematic evaluation of parameter sensitivity for the final design remains future work.
 
 Runs per variant and scenario (247 runs in total; trace sets use two segments, with five runs per segment for the
-default and three for the variants):
+baseline and three for the variants):
 
 | Variant | Spike | Cascade | Brief Dips | Trace-Mod. (2 seg.) | Trace-Sev. (2 seg.) | Stable-tight |
 |---|---|---|---|---|---|---|
-| Default | 10 | 10 | 10 | 10 | 10 | 5 |
+| LAMoQ without k (baseline) | 10 | 10 | 10 | 10 | 10 | 5 |
 | δ = 5 ms | 5 | 5 | 5 | 6 | 6 | – |
 | ρ = 1.2 | 5 | 5 | 5 | – | – | 5 |
 | ρ = 2.0 | 5 | 5 | 4 | – | – | 5 |
@@ -457,7 +543,7 @@ QoE (with lag penalty); for Spike and Cascade, stall (s) / QoE. Trace sets use t
 
 | Variant | Spike | Cascade | Brief Dips | Trace-Mod. | Trace-Sev. | Stable-tight |
 |---|---|---|---|---|---|---|
-| Default | 6.4 / 2.29 | 6.5 / 3.07 | 3.14 | 2.88 | 2.44 | 3.89 |
+| LAMoQ without k (baseline) | 6.4 / 2.29 | 6.5 / 3.07 | 3.14 | 2.88 | 2.44 | 3.89 |
 | δ = 5 ms | 7.4 / 2.36 | 17.8 / 2.90 | 3.41 | 2.80 | 2.26 | – |
 | ρ = 1.2 | 6.2 / 2.17 | 5.1 / 3.10 | 3.23 | – | – | 3.70 |
 | ρ = 2.0 | 8.5 / 2.29 | 4.9 / 3.03 | 3.37 | – | – | 3.96 |
@@ -468,6 +554,6 @@ QoE (with lag penalty); for Spike and Cascade, stall (s) / QoE. Trace sets use t
 | No warm-up | 11.1 / 2.18 | 6.8 / 3.03 | 3.41 | – | – | 3.58 |
 | Start at high | 12.9 / 2.10 | – | 3.52 | – | – | – |
 
-Seven of the nine changes (larger $\delta$ or $\rho$, shorter $C$ or $D$, multi-level upgrades, no warm-up, start on a high
+Compared with the baseline, seven of the nine changes (larger $\delta$ or $\rho$, shorter $C$ or $D$, multi-level upgrades, no warm-up, start on a high
 track) add stall on Spike or Cascade; $\rho = 1.2$ and $\eta = 0.85$ reduce stall on both but lower QoE elsewhere
 ($\rho = 1.2$: Spike, Stable-tight) or gain little ($\eta = 0.85$).
