@@ -118,7 +118,7 @@ Queueing delay is the smoothed RTT minus the run's minimum RTT (an RTT-derived e
 queue together with an ECN-responsive CC: DualPI2's Classic queue behaves like FQ-CoDel, whereas CUBIC in the
 L4S queue reaches about 1 ms; BBRv1, which largely ignores ECN, does not reach low delay there under network-limited
 delivery (16.7 ms). After the drop from 10 to 2 Mb/s, the median RTT
-rises by 3 ms with Prague, 15–35 ms over FQ-CoDel, 14–15 ms in DualPI2's Classic queue, and 38–440 ms over FIFO.
+rises by 3 ms with Prague, 16–35 ms over FQ-CoDel, 14–15 ms in DualPI2's Classic queue, and 38–440 ms over FIFO.
 
 Values: median (P95) RTT-derived queueing delay in ms, mean of per-run values over three runs; flags/min at the 2 ms
 absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-lim.: S2; L-diag.: L-queue diagnostic.
@@ -132,7 +132,7 @@ absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-
 | BBRv1 | Classic | 3.3 (4.1) | 16.3 (20.0) | 26.8 |
 | CUBIC | L-diag. | 0.5 (1.7) | 1.2 (1.9) | 0.7 |
 | BBRv1 | L-diag. | 1.1 (1.6) | 16.7 (20.1) | 27.5 |
-| CUBIC | FIFO | 5.3 (6.6) | 362 (2879) | 43.2 |
+| CUBIC | FIFO | 5.3 (6.5) | 362 (2879) | 43.2 |
 | BBRv1 | FIFO | 3.1 (5.2) | 19.8 (22.9) | 41.1 |
 
 ### A.4 RTT-based congestion detection
@@ -191,7 +191,7 @@ responding runs.
 | CUBIC CWND/RTT | FQ-CoDel | 14.0 | 4.3 | 9.3 (3/3) |
 | CUBIC CWND/RTT | Classic | 13.4 | 4.5 | 8.7 (3/3) |
 | CUBIC CWND/RTT | L-diag. | 6.0 | 2.3 | 3.6 (3/3) |
-| CUBIC CWND/RTT | FIFO | 14.6 | 4.5 | 13.0 (3/3) |
+| CUBIC CWND/RTT | FIFO | 14.7 | 4.5 | 13.0 (3/3) |
 | BBRv1 BtlBw | FQ-CoDel | 13.0 | 4.0 | 13.6 (3/3) |
 | BBRv1 BtlBw | Classic | 10.8 | 4.1 | 10.3 (3/3) |
 | BBRv1 BtlBw | L-diag. | 9.2 | 4.0 | 9.0 (3/3) |
@@ -199,7 +199,7 @@ responding runs.
 
 ### A.6 Prague's link utilization
 
-Under network-limited delivery Prague sends 2.99 Mb/s of QUIC packets (2.94 Mb/s payload) on the 4 Mb/s link: 75% in
+Under network-limited delivery Prague sends 2.98 Mb/s of QUIC packets (2.94 Mb/s payload) on the 4 Mb/s link: 75% in
 QUIC bytes and 77% including UDP/IP/Ethernet headers (BBRv1: 99%). Its window is fully used, 20% of its packets are
 CE-marked, and at most one packet was lost per run with no payload retransmitted. Varying the traffic (MoQ or a bulk
 download) and DualPI2's L4S step threshold:
@@ -207,7 +207,7 @@ download) and DualPI2's L4S step threshold:
 | Traffic | Step (ms) | Util. (%) | CE (%) | CWND (kB) | P95 delay (ms) | Flags/min (ABS, 2 ms) |
 |---|---|---|---|---|---|---|
 | MoQ | 1 | 75 | 20 | 7.7 | 1.6 | 0.4 |
-| Bulk | 1 | 78 | 21 | 7.9 | 1.4 | 0.0 |
+| Bulk | 1 | 77 | 21 | 7.9 | 1.4 | 0.0 |
 | MoQ | 5 | 82 | 9 | 8.9 | 4.0 | 15.0 |
 | Bulk | 5 | 84 | 8 | 9.0 | 4.0 | 14.1 |
 
@@ -403,8 +403,8 @@ grouped by requested track. Why the window stays small was not verified.
 | Stable-wide | high | 1.7 | 4.1 | 19.1 | 19.2 |
 | Stable-wide | up-mid | 1.9 | 4.7 | 20.5 | 21.4 |
 | Stable-tight | up-mid | 5.9 | 3.4 | 4.7 | 4.7 |
-| Cascade +20 ms | low-mid | 22.1 | 5.1 | 1.8 | 1.9 |
-| Cascade +20 ms | low | 24.1 | 4.1 | 1.4 | 1.3 |
+| Cascade +20 ms | low-mid | 22.1 | 5.1 | 1.8 | 1.8 |
+| Cascade +20 ms | low | 23.6 | 4.1 | 1.3 | 1.3 |
 
 **Cascade +20 ms.** LAMoQ and Hybrid never request a track above low-mid in the ten runs, whereas Rate requests up-mid or
 high for 39% of the session and reaches a sustainable track after the drop in only three of ten runs. The drop still
