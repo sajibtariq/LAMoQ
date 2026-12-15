@@ -1,14 +1,4 @@
 # LAMoQ — Extended Appendix
-
-This document extends the appendix of the LAMoQ paper. It contains the transport
-characterization behind the paper's motivation section and the full evaluation results. All values come from the
-experiments reported in the paper; no additional experiments were run for this document. The implementation, scripts,
-and raw data are not part of this repository at this stage.
-
-Notation follows the paper: quality tracks **low, low-mid, up-mid, high**; $\hat w$ smoothed congestion window (CWND),
-$\hat r$ smoothed RTT, $T_g = 8\hat w/\hat r$ the CWND/RTT rate estimate at GOP $g$ and $\hat T_g$ its EWMA.
-"QoE" always denotes the rescaled score defined in the paper, including the live-edge lag penalty.
-
 **Contents**
 - [A. Additional Transport Characterization](#a-additional-transport-characterization)
 - [B. Extended Evaluation Results](#b-extended-evaluation-results)
@@ -29,12 +19,15 @@ congestion controllers (CCs).
 Publisher and relay run on one host; the subscriber is behind an HTB bottleneck with a 20 ms base RTT (10 ms one-way
 delay; measured unloaded RTT 20.3–21.5 ms). Each case has three runs.
 
-| Case | Media rate (Mb/s) | Capacity (Mb/s) | Duration (s) |
-|---|---|---|---|
-| S1 | 3.2 | 4 | 60 |
-| S2 | >4 | 4 | 60 |
-| S3 | 3.2 | 10→2→10 | 90 |
-| S4 | >4 | 4→1→4 | 90 |
+| Case | Media rate (Mb/s) | Capacity (Mb/s) | Duration (s) | Used for (Section III and this part) |
+|---|---|---|---|---|
+| S1 | 3.2 | 4 | 60 | Congestion flags/min under constant capacity (false alarms; A.3, A.4) |
+| S2 | >4 | 4 | 60 | Network-limited case: queueing delay (Fig. 1(a), right) and rate signals (A.3, A.5) |
+| S3 | 3.2 | 10→2→10 | 90 | Before the drop (10 Mb/s): application-limited case, queueing delay (Fig. 1(a), left) and rate signals; the drop: RTT and rate response (Fig. 1(b, c)), detection, response times, offline replay (A.3–A.5) |
+
+*Note:* The scenario table in the paper's appendix also lists a fourth case, S4 (media rate above 4 Mb/s,
+capacity 4→1→4 Mb/s, 90 s). S4 was run but is not used for any result in the paper or in this document; the row will
+be removed from the paper's appendix in a future revision.
 
 | Parameter | Configuration |
 |---|---|
@@ -45,24 +38,24 @@ delay; measured unloaded RTT 20.3–21.5 ms). Each case has three runs.
 | FQ-CoDel | Target: 5 ms; ECN enabled |
 | FIFO | pfifo_fast |
 | Frame rate / GOP | 25 fps / 1 s |
-| Nominal bitrate | 2.9 Mb/s |
-| Media rate | 3.2 Mb/s (including framing) |
-| Dynamic phases | 30 s each |
+| Nominal bitrate | 2.9 Mb/s (S1, S3); 5.85 Mb/s (S2) |
+| Media rate | 3.2 Mb/s including framing (S1, S3); above the 4 Mb/s capacity (S2) |
+| Dynamic phases | 30 s each (S3) |
 | *Measurement and analysis* | |
 | Warm-up | 5 s |
 | Queueing delay | Smoothed RTT minus per-run minimum RTT |
 | RTT sampling | Last smoothed RTT per 1 s interval (one GOP) |
 | RTT baseline | Minimum of last 10 samples, including current |
 | Rate sampling | Median per 1 s interval |
-| Rate smoothing | EWMA (\alpha=0.3) |
+| Rate smoothing | EWMA ($\alpha = 0.3$) |
 | Missing samples | Last observed value (rate signals) |
 | Response threshold | 1.25× reduced capacity |
 | Response window | 25 s after capacity drop |
 
 The 2.9 Mb/s track carries about 3.2 Mb/s of payload including MoQ framing (unique stream bytes sent by the relay). On the
-steady 4 Mb/s link (S1) this is application-limited for the conventional CCs, which send the full 3.2 Mb/s, but not for
-Prague, which sends about 2.95 Mb/s; the application-limited reference case is therefore the 10 Mb/s phase of S3 before
-the capacity drop.
+steady 4 Mb/s link (S1), CUBIC and BBRv1 deliver the full 3.2 Mb/s and are application-limited, whereas Prague delivers
+only about 2.95 Mb/s and is therefore limited by its own sending rate (see A.5). The application-limited case for all CCs is
+therefore the 10 Mb/s phase of S3 before the capacity drop; S1 is used only for the flag rate under constant capacity.
 
 **Configurations.** *Primary:* Prague over DualPI2 (L4S queue); CUBIC and BBRv1 over FQ-CoDel with ECN. CUBIC and BBRv1
 are selected because existing MoQ adaptation approaches use them (BANDIT and SPARQ, respectively); a comparison of BBR
@@ -102,28 +95,36 @@ absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-
 
 ### A.4 RTT-based congestion detection
 
-The detector uses one RTT sample per second (the GOP duration) and flags a sample that exceeds the minimum of the last 10
-samples, including the current one. The rules are replayed offline on the recorded RTT and CWND (no closed loop):
-an absolute rise of 2 ms (ABS), a ratio of 1.5 (REL), both (AND, LAMoQ's RTT condition), AND with the throughput veto
-($k=1.25$), and LAMoQ's complete downgrade trigger, which adds the throughput-shortfall rule. The relative term dominates
-above a base RTT of $\delta/(\rho-1)=4$ ms, so at 20 ms the RTT condition requires a 10 ms rise; a moderate reduction
-(10→2 Mb/s) does not produce it on the L4S path, and LAMoQ then detects the drop through its throughput rule.
-In this offline replay ABS is the bare absolute-threshold detector, without the rate margin $k$; the closed-loop ABS
-variant of Section C keeps $k$. "Drop detected": runs in which the rule fires within 10 s of the drop, with the mean
-latency (1 s resolution); flags/min: flagged samples per minute on the steady link S1.
+We sample the smoothed RTT $\hat r$ once per second (the GOP duration) and compare it with $r_{\min}$, the minimum of the
+last 10 samples including the current one, as in the paper. The conditions below are built up step by step from the terms
+of the paper's RTT condition $\kappa_{\mathrm{rtt}}$ (Eq. (3)) and are replayed offline on the recorded RTT and CWND (no
+closed loop, no track switches):
 
-| Rule | Prague (L4S): drop detected | Prague (L4S): flags/min | CCs over FQ-CoDel: drop detected | CCs over FQ-CoDel: flags/min |
+- **Absolute threshold (ABS)**, as in Section III: $\hat r - r_{\min} > \delta$, with $\delta = 2$ ms (and 5 ms for comparison).
+- **Relative threshold**: $\hat r / r_{\min} > \rho$, with $\rho = 1.5$.
+- **RTT rise**: both thresholds together, i.e. $\kappa_{\mathrm{rtt}}$ without the rate margin.
+- **RTT condition $\kappa_{\mathrm{rtt}}$**: the RTT rise and $T_g < k R_\ell$ with the rate margin $k = 1.25$ (Eq. (3)).
+- **LAMoQ downgrade rule**: $\kappa_{\mathrm{rtt}}$ or the throughput condition $\kappa_{\mathrm{tp}}$ ($\hat T_g < \theta R_\ell$ for two
+  consecutive GOPs), as in Algorithm 1.
+
+The relative threshold dominates above a base RTT of $\delta/(\rho-1)=4$ ms, so at 20 ms the RTT rise requires about
+10 ms; a moderate reduction (10→2 Mb/s) does not produce it on the L4S path, and LAMoQ then detects the drop through its
+throughput condition. ABS here is the absolute threshold alone, without the rate margin $k$; the closed-loop ABS variant
+of Section C keeps $k$. "Drop detected": runs in which the condition holds within 10 s of the drop, with the mean latency
+(1 s resolution); flags/min: samples per minute satisfying the condition on the steady link S1 (false alarms).
+
+| Condition | Prague (L4S): drop detected | Prague (L4S): flags/min | CCs over FQ-CoDel: drop detected | CCs over FQ-CoDel: flags/min |
 |---|---|---|---|---|
-| ABS (2 ms) | 3/3, 1 s | 0.4 | 6/6, 1 s | 31.4–40.0 |
-| ABS (5 ms) | 0/3 | 0 | 6/6, 1 s | 12–14 |
-| REL (1.5) | 0/3 | 0 | 6/6, 1 s | 0–0.4 |
-| AND | 0/3 | 0 | 6/6, 1 s | 0–0.4 |
-| AND + veto | 0/3 | 0 | 6/6, 1 s | 0 |
-| LAMoQ | 3/3, 6.7 s | 3.6 | 6/6, 1 s | 0 |
+| ABS, $\delta$ = 2 ms | 3/3, 1 s | 0.4 | 6/6, 1 s | 31.4–40.0 |
+| ABS, $\delta$ = 5 ms | 0/3 | 0 | 6/6, 1 s | 12–14 |
+| Relative threshold, $\rho$ = 1.5 | 0/3 | 0 | 6/6, 1 s | 0–0.4 |
+| RTT rise (relative and absolute) | 0/3 | 0 | 6/6, 1 s | 0–0.4 |
+| RTT condition $\kappa_{\mathrm{rtt}}$ (with rate margin $k$) | 0/3 | 0 | 6/6, 1 s | 0 |
+| LAMoQ downgrade rule ($\kappa_{\mathrm{rtt}}$ or $\kappa_{\mathrm{tp}}$) | 3/3, 6.7 s | 3.6 | 6/6, 1 s | 0 |
 
 ### A.5 Rate signals
 
-CWND/RTT ($8\cdot$CWND/smoothed RTT) and BBR's bottleneck-bandwidth estimate (BtlBw) are both in Mb/s and smoothed
+CWND/RTT (8 × CWND / smoothed RTT) and BBR's bottleneck-bandwidth estimate (BtlBw) are both in Mb/s and smoothed
 identically, but they are different quantities. Under application-limited delivery CWND/RTT reflects the window rather
 than the link (Prague 7.1 Mb/s, conventional CCs 13–32 Mb/s on a 10 Mb/s link), whereas BBRv1's BtlBw (9.2–13.0 Mb/s) is closer to
 capacity; under
