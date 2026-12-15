@@ -1,4 +1,14 @@
 # LAMoQ — Extended Appendix
+
+This document extends the appendix of the LAMoQ paper. It contains the transport characterization behind the paper's
+Section III and the full evaluation results. All values come from the experiments reported in the paper; no additional
+experiments were run for this document. The implementation, scripts, and raw data are not part of this repository at
+this stage.
+
+Notation follows the paper: quality tracks **low, low-mid, up-mid, high**; $\hat w$ smoothed congestion window (CWND),
+$\hat r$ smoothed RTT, $T_g = 8\hat w/\hat r$ the CWND/RTT rate estimate at GOP $g$ and $\hat T_g$ its EWMA.
+"QoE" always denotes the rescaled score defined in the paper, including the live-edge lag penalty.
+
 **Contents**
 - [A. Additional Transport Characterization](#a-additional-transport-characterization)
 - [B. Extended Evaluation Results](#b-extended-evaluation-results)
@@ -10,9 +20,25 @@
 
 ## A. Additional Transport Characterization
 
-The paper's motivation section compares the signals a relay can export (RTT and CWND/RTT) on an L4S path and on
-conventional paths, using live MoQ traffic **without ABR** (a fixed track) and the same QUIC stack (picoquic) for all
-congestion controllers (CCs).
+Section III of the paper (L4S Transport Characterization) compares the signals a relay can export (RTT and CWND/RTT) on
+an L4S path and on conventional paths, using live MoQ traffic **without ABR** (a fixed track) and the same QUIC stack
+(picoquic) for all congestion controllers (CCs). This part gives the setup and the complete measurements.
+
+**Summary.**
+- Over L4S (Prague and DualPI2), the median queueing delay stays below 1 ms, against about 5–18 ms for CUBIC and BBRv1
+  over FQ-CoDel (A.3).
+- With a 2 ms absolute RTT threshold, Prague raises almost no false alarms under constant capacity (0.4/min, against
+  31–40/min for CUBIC and BBRv1 over FQ-CoDel), and the RTT rises by only about 3 ms after a 10→2 Mb/s drop; at a 20 ms base RTT the relative threshold
+  therefore does not fire, and LAMoQ detects this drop through its throughput condition (A.3, A.4).
+- Under application-limited delivery, CWND/RTT reflects the congestion window rather than the spare capacity; after the
+  drop, every CC's per-GOP CWND/RTT falls below 1.25 times the new capacity within about 1 s (A.5).
+- Prague uses about 75% of a 4 Mb/s link under network-limited delivery (A.6).
+
+![Transport characterization](figures/transport_characterization.png)
+
+*Transport signals without ABR (20 ms base RTT), as Fig. 1 of the paper: (a) RTT-derived queueing delay, application-limited
+(S3 before the drop) and network-limited (S2); (b) RTT and (c) smoothed rate signal around the 10→2→10 Mb/s capacity change
+of S3 (median-response run per configuration).*
 
 ### A.1 Setup
 
@@ -57,25 +83,27 @@ steady 4 Mb/s link (S1), CUBIC and BBRv1 deliver the full 3.2 Mb/s and are appli
 only about 2.95 Mb/s and is therefore limited by its own sending rate (see A.5). The application-limited case for all CCs is
 therefore the 10 Mb/s phase of S3 before the capacity drop; S1 is used only for the flag rate under constant capacity.
 
-**Configurations.** *Primary:* Prague over DualPI2 (L4S queue); CUBIC and BBRv1 over FQ-CoDel with ECN. CUBIC and BBRv1
-are selected because existing MoQ adaptation approaches use them (BANDIT and SPARQ, respectively); a comparison of BBR
-versions is beyond the scope of this work.
-*Diagnostic:* the same conventional CCs over FIFO (`pfifo_fast`), over DualPI2's Classic queue, and over DualPI2's L4S
-queue (L-queue diagnostic, see A.2).
+**Configurations.** *Primary (shown in the paper):* Prague over DualPI2 (L4S queue); CUBIC and BBRv1 over FQ-CoDel with
+ECN. CUBIC and BBRv1 are selected because existing MoQ adaptation approaches use them (BANDIT and SPARQ, respectively); a
+comparison of BBR versions is beyond the scope of this work. The conventional CCs in DualPI2's Classic queue (rows
+"Classic" below) are the control that the paper shows as "CUBIC (Classic queue)".
+*Diagnostic (this document only):* the conventional CCs over FIFO (`pfifo_fast`) and in DualPI2's L4S queue (rows
+"L-diag.", see A.2).
 
 ### A.2 ECN configurations
 
-The QUIC stack assigns ECT(0) to CUBIC and BBRv1, but our imquic extension marks all packets ECT(1). FQ-CoDel
-marks both codepoints alike (a rerun with ECT(0) changed the median delay by approximately 1 ms or less), and FIFO does
-not mark. Over DualPI2, ECT(1) places the conventional CCs in the L4S queue; these runs are kept as **L-queue
-diagnostics**. As the conventional control, the CCs were rerun with ECT(0), which DualPI2 classifies into its Classic queue
-(all packets verified in the Classic queue).
+DualPI2 assigns packets to its queues by their ECN codepoint: ECT(1) goes to the L4S queue, ECT(0) to the Classic queue.
+For a fair control, the conventional CCs must therefore use ECT(0) over DualPI2; we ran them this way (rows "Classic",
+all packets verified in the Classic queue). By default, our imquic extension marks all packets ECT(1), which places the
+conventional CCs in the L4S queue; these runs are kept as **L-queue diagnostics** (rows "L-diag."). FQ-CoDel marks both
+codepoints alike (a rerun with ECT(0) changed the median delay by about 1 ms or less), and FIFO does not mark.
 
 ### A.3 Queueing delay and RTT
 
 Queueing delay is the smoothed RTT minus the run's minimum RTT (an RTT-derived estimate). Low delay comes from the L4S
 queue together with an ECN-responsive CC: DualPI2's Classic queue behaves like FQ-CoDel, whereas CUBIC in the
-L4S queue reaches about 1 ms; BBRv1, which largely ignores ECN, does not. After the drop from 10 to 2 Mb/s, the median RTT
+L4S queue reaches about 1 ms; BBRv1, which largely ignores ECN, does not reach low delay there under network-limited
+delivery (16.7 ms). After the drop from 10 to 2 Mb/s, the median RTT
 rises by 3 ms with Prague, 15–35 ms over FQ-CoDel, 14–15 ms in DualPI2's Classic queue, and 38–440 ms over FIFO.
 
 Values: median (P95) RTT-derived queueing delay in ms, mean of per-run values over three runs; flags/min at the 2 ms
@@ -83,7 +111,7 @@ absolute threshold on the steady link (S1). App.-lim.: S3 before the drop; Net.-
 
 | CC | Queue | App.-lim. | Net.-lim. | Flags/min |
 |---|---|---|---|---|
-| Prague | L4S | 0.6 (1.0) | 0.8 (1.6) | 0.4 |
+| Prague | L4S | 0.58 (1.0) | 0.85 (1.6) | 0.4 |
 | CUBIC | FQ-CoDel | 5.5 (7.2) | 10.6 (15.0) | 40.0 |
 | BBRv1 | FQ-CoDel | 5.2 (6.3) | 17.5 (20.7) | 31.4 |
 | CUBIC | Classic | 5.2 (6.4) | 13.9 (26.7) | 42.5 |
@@ -111,7 +139,13 @@ The relative threshold dominates above a base RTT of $\delta/(\rho-1)=4$ ms, so 
 10 ms; a moderate reduction (10→2 Mb/s) does not produce it on the L4S path, and LAMoQ then detects the drop through its
 throughput condition. ABS here is the absolute threshold alone, without the rate margin $k$; the closed-loop ABS variant
 of Section C keeps $k$. "Drop detected": runs in which the condition holds within 10 s of the drop, with the mean latency
-(1 s resolution); flags/min: samples per minute satisfying the condition on the steady link S1 (false alarms).
+(1 s resolution), out of 3 runs for Prague and 6 runs (CUBIC and BBRv1, 3 runs each) over FQ-CoDel; flags/min: samples
+per minute satisfying the condition on the steady link S1 (false alarms).
+
+All 3.6 flags/min of the LAMoQ downgrade rule for Prague come from the throughput condition, not from RTT: on S1,
+Prague's CWND/RTT (about 2.8–2.9 Mb/s) lies only slightly above $\theta R_\ell$ (0.9 × 2.92 Mb/s = 2.63 Mb/s), so short dips
+of the smoothed estimate meet the condition. These flags reflect a track at the limit of what Prague delivers on this link
+(it delivers 2.95 of the 3.2 Mb/s media rate, see A.1), not RTT noise.
 
 | Condition | Prague (L4S): drop detected | Prague (L4S): flags/min | CCs over FQ-CoDel: drop detected | CCs over FQ-CoDel: flags/min |
 |---|---|---|---|---|
@@ -125,17 +159,17 @@ of Section C keeps $k$. "Drop detected": runs in which the condition holds withi
 ### A.5 Rate signals
 
 CWND/RTT (8 × CWND / smoothed RTT) and BBR's bottleneck-bandwidth estimate (BtlBw) are both in Mb/s and smoothed
-identically, but they are different quantities. Under application-limited delivery CWND/RTT reflects the window rather
-than the link (Prague 7.1 Mb/s, conventional CCs 13–32 Mb/s on a 10 Mb/s link), whereas BBRv1's BtlBw (9.2–13.0 Mb/s) is closer to
-capacity; under
-network-limited delivery BtlBw matches the 4 Mb/s capacity. After the drop, the per-GOP CWND/RTT of every CC falls below
+identically, but they are different quantities. Under application-limited delivery on the 10 Mb/s link, CWND/RTT
+reflects the window rather than the link (Prague 7.1 Mb/s, CUBIC 13–15 Mb/s, and BBRv1 24–32 Mb/s; BBRv1's CWND/RTT is not in
+the table, which shows its BtlBw), whereas BBRv1's BtlBw (9.2–13.0 Mb/s) is closer to capacity; under network-limited
+delivery BtlBw matches the 4 Mb/s capacity. After the drop, the per-GOP CWND/RTT of every CC falls below
 the threshold within about 1 s; the smoothed response times below mostly reflect smoothing and the pre-drop level.
 BBR's pacing rate follows BtlBw (4.0–4.1 Mb/s under network-limited delivery). Sampling at GOP boundaries, as in LAMoQ,
 changes the response times by at most 1 s.
 
 Values in Mb/s: phase medians, mean of three runs. Response: time in seconds after the drop until the smoothed signal
 falls below 1.25 times the reduced capacity (2.5 Mb/s), mean over the runs that respond within 25 s, with the number of
-responding runs; NR: no run responds within 25 s.
+responding runs.
 
 | Signal | Queue | App.-lim. | Net.-lim. | Response |
 |---|---|---|---|---|
@@ -156,7 +190,7 @@ QUIC bytes and 77% including UDP/IP/Ethernet headers (BBRv1: 99%). Its window is
 CE-marked, and at most one packet was lost per run with no payload retransmitted. Varying the traffic (MoQ or a bulk
 download) and DualPI2's L4S step threshold:
 
-| Traffic | Step (ms) | Util. (%) | CE (%) | CWND (kB) | P95 delay (ms) | Flags/min |
+| Traffic | Step (ms) | Util. (%) | CE (%) | CWND (kB) | P95 delay (ms) | Flags/min (ABS, 2 ms) |
 |---|---|---|---|---|---|---|
 | MoQ | 1 | 75 | 20 | 7.7 | 1.6 | 0.4 |
 | Bulk | 1 | 78 | 21 | 7.9 | 1.4 | 0.0 |
@@ -166,11 +200,6 @@ download) and DualPI2's L4S step threshold:
 Bulk traffic adds 3 points and the larger threshold 7 points, at the cost of more RTT variation. Even then, Prague's
 CWND (9 kB) stays below the path bandwidth-delay product (≈10 kB of QUIC bytes at 20.5 ms, about 7 packets). The cause
 of the remaining under-utilization was not identified.
-
-![Transport characterization](figures/transport_characterization.png)
-
-*Transport signals without ABR (20 ms base RTT): (a) RTT-derived queueing delay, (b) RTT and (c) smoothed rate signal
-around a 10→2→10 Mb/s capacity change (median-response run per configuration).*
 
 ---
 
@@ -317,7 +346,7 @@ grouped by requested track. Why the window stays small was not verified.
 
 **Cascade +20 ms.** LAMoQ and Hybrid never request a track above low-mid in the ten runs, whereas Rate requests up-mid or
 high for 39% of the session and reaches a sustainable track after the drop in only three of ten runs. The drop still
-raises LAMoQ's RTT by about 20 ms and triggers its RTT condition within one GOP. LAMoQ's negligible stall time therefore
+raises LAMoQ's RTT by about 30 ms (about 43 ms at the default base RTT) and triggers its RTT condition within one GOP. LAMoQ's negligible stall time therefore
 reflects both its conservative track selection before the drop and its fast congestion response.
 
 | ABR | Stall (s) | VMAF | QoE | Share up-mid or high | Sustainable track: first object (s) |
